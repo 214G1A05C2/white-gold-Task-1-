@@ -1,8 +1,6 @@
 -- White & Gold AI Solutions — Task 1 (Leads API)
 -- Schema for managing Greater Toronto Area real estate leads and agent notes.
 
-CREATE EXTENSION IF NOT EXISTS pgcrypto;
-
 -- Controlled enum types for lead workflow and acquisition channels
 DO $$
 BEGIN
@@ -76,6 +74,7 @@ CREATE INDEX IF NOT EXISTS idx_lead_notes_lead_created
 CREATE OR REPLACE FUNCTION public.set_updated_at()
 RETURNS trigger
 LANGUAGE plpgsql
+SET search_path = ''
 AS $$
 BEGIN
   NEW.updated_at = now();
@@ -83,8 +82,7 @@ BEGIN
 END;
 $$;
 
-DROP TRIGGER IF EXISTS trg_leads_set_updated_at ON public.leads;
-CREATE TRIGGER trg_leads_set_updated_at
+CREATE OR REPLACE TRIGGER trg_leads_set_updated_at
   BEFORE UPDATE ON public.leads
   FOR EACH ROW
   EXECUTE FUNCTION public.set_updated_at();
