@@ -78,6 +78,28 @@ function formatCursorTimestamp(isoTimestamp: string): string {
 const LEAD_SELECT_FIELDS =
   "id, name, phone_raw, phone_normalized, email, source, budget, looking_for, status, submission_count, last_submitted_at, created_at, updated_at, lead_notes(id, content, created_at)";
 
+interface PostgrestLikeError {
+  code?: string;
+  message?: string;
+  details?: string;
+  hint?: string;
+}
+
+function throwDatabaseError(
+  operation: string,
+  error: PostgrestLikeError | null,
+  clientMessage: string
+): never {
+  console.error("Supabase database error:", {
+    operation,
+    code: error?.code ?? null,
+    message: error?.message ?? null,
+    details: error?.details ?? null,
+    hint: error?.hint ?? null,
+  });
+  throw new ApiError(500, "DATABASE_ERROR", clientMessage);
+}
+
 export class SupabaseLeadsRepository implements LeadsRepository {
   async createOrMergeLead(input: CreateLeadInput): Promise<CreateLeadResult> {
     const supabase = getSupabaseClient();
@@ -111,7 +133,7 @@ export class SupabaseLeadsRepository implements LeadsRepository {
           return this.mergeDuplicateLead(concurrentExisting, input);
         }
       }
-      throw new ApiError(500, "DATABASE_ERROR", "Failed to create lead.");
+      throwDatabaseError("createOrMergeLead.insert", insertError, "Failed to create lead.");
     }
 
     if (input.note) {
@@ -120,7 +142,11 @@ export class SupabaseLeadsRepository implements LeadsRepository {
         content: input.note,
       });
       if (noteError) {
-        throw new ApiError(500, "DATABASE_ERROR", "Lead created, but failed to save initial note.");
+        throwDatabaseError(
+          "createOrMergeLead.insertNote",
+          noteError,
+          "Lead created, but failed to save initial note."
+        );
       }
     }
 
@@ -141,7 +167,7 @@ export class SupabaseLeadsRepository implements LeadsRepository {
       .maybeSingle();
 
     if (error) {
-      throw new ApiError(500, "DATABASE_ERROR", "Failed to check existing leads.");
+      throwDatabaseError("findByNormalizedPhone", error, "Failed to check existing leads.");
     }
 
     return data ? mapLeadRow(data as LeadRow) : null;
@@ -177,7 +203,7 @@ export class SupabaseLeadsRepository implements LeadsRepository {
       .eq("id", existing.id);
 
     if (updateError) {
-      throw new ApiError(500, "DATABASE_ERROR", "Failed to update existing lead.");
+      throwDatabaseError("mergeDuplicateLead.update", updateError, "Failed to update existing lead.");
     }
 
     const details: string[] = [`Duplicate submission received via ${input.source}`];
@@ -194,7 +220,11 @@ export class SupabaseLeadsRepository implements LeadsRepository {
     });
 
     if (noteError) {
-      throw new ApiError(500, "DATABASE_ERROR", "Failed to record duplicate submission note.");
+      throwDatabaseError(
+        "mergeDuplicateLead.insertNote",
+        noteError,
+        "Failed to record duplicate submission note."
+      );
     }
 
     const updated = await this.getLeadById(existing.id);
@@ -237,7 +267,11 @@ export class SupabaseLeadsRepository implements LeadsRepository {
     const [dataResult, countResult] = await Promise.all([dataQuery, countQuery]);
 
     if (dataResult.error || countResult.error) {
-      throw new ApiError(500, "DATABASE_ERROR", "Failed to fetch leads.");
+      throwDatabaseError(
+        "listLeads",
+        dataResult.error ?? countResult.error,
+        "Failed to fetch leads."
+      );
     }
 
     const rows = (dataResult.data ?? []) as LeadRow[];
@@ -271,7 +305,7 @@ export class SupabaseLeadsRepository implements LeadsRepository {
       .maybeSingle();
 
     if (error) {
-      throw new ApiError(500, "DATABASE_ERROR", "Failed to fetch lead.");
+      throwDatabaseError("getLeadById", error, "Failed to fetch lead.");
     }
 
     return data ? mapLeadRow(data as LeadRow) : null;
@@ -297,7 +331,7 @@ export class SupabaseLeadsRepository implements LeadsRepository {
         .eq("id", id);
 
       if (updateError) {
-        throw new ApiError(500, "DATABASE_ERROR", "Failed to update lead status.");
+        throwDatabaseError("updateLead.status", updateError, "Failed to update lead status.");
       }
     }
 
@@ -308,7 +342,7 @@ export class SupabaseLeadsRepository implements LeadsRepository {
       });
 
       if (noteError) {
-        throw new ApiError(500, "DATABASE_ERROR", "Failed to add lead note.");
+        throwDatabaseError("updateLead.insertNote", noteError, "Failed to add lead note.");
       }
 
       // Touch updated_at even when only adding a note
@@ -319,7 +353,11 @@ export class SupabaseLeadsRepository implements LeadsRepository {
           .eq("id", id);
 
         if (touchError) {
-          throw new ApiError(500, "DATABASE_ERROR", "Failed to update lead timestamp.");
+          throwDatabaseError(
+            "updateLead.touchUpdatedAt",
+            touchError,
+            "Failed to update lead timestamp."
+          );
         }
       }
     }
